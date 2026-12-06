@@ -192,7 +192,8 @@ ollama pull qwen2.5-coder:1.5b
 ### Run the application
 
 ```bash
-go run main.go
+cp .env.example .env
+make run
 ```
 
 The API starts on:
@@ -200,6 +201,28 @@ The API starts on:
 ```text
 http://localhost:8080
 ```
+
+## Docker Compose
+
+The API and Ollama can be started together with Docker Compose:
+
+```bash
+cp .env.example .env
+make up
+```
+
+This starts:
+
+| Service | URL |
+|---|---|
+| Code Review Agent | http://localhost:8080 |
+| Ollama | http://localhost:11434 |
+
+The `ollama-pull` service downloads the configured model (`OLLAMA_MODEL`, default `qwen2.5-coder:1.5b`) before the API starts, and the `ollama-models` volume persists it between runs. The first `make up` can take a while because the model is around 1 GB.
+
+If a local Ollama is already using port `11434`, stop it or change the published port in `docker-compose.yaml`. NVIDIA GPU usage is available as a commented block in the compose file.
+
+Use `make down` to stop everything and delete the model volume.
 
 ## Testing the API
 

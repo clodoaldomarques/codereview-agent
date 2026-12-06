@@ -1,0 +1,58 @@
+services:
+  # ==================== OLLAMA ====================
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "/bin/ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    # GPU (NVIDIA): descomente o bloco abaixo para usar a GPU.
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+  # Baixa o modelo uma vez e encerra. O volume persiste o modelo entre execuções.
+  ollama-pull:
+    image: ollama/ollama:latest
+    container_name: ollama-pull
+    restart: "no"
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: "http://ollama:11434"
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["/bin/ollama pull ${OLLAMA_MODEL:-qwen2.5-coder:1.5b}"]
+
+  # ==================== APLICAÇÃO ====================
+  codereview-agent:
+    build:
+      context: .
+      dockerfile: scripts/docker/Dockerfile
+    image: clodoaldomarques/codereview-agent:local
+    container_name: codereview-agent
+    restart: unless-stopped
+    environment:
+      OLLAMA_HOST: "http://ollama:11434"
+    ports:
+      - "8080:8080"
+    depends_on:
+      ollama-pull:
+        condition: service_completed_successfully
+
+# ==================== VOLUMES ====================
+volumes:
+  ollama-models:
+    name: ollama-models

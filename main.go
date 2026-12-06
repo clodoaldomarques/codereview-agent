@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log"
 	"net/http"
 
@@ -51,10 +50,10 @@ func reviewHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Engenharia de Prompt: Dando "personalidade" e contexto ao modelo
-	prompt := fmt.Sprintf(`Você é um especialista em revisão de código Go.
+	prompt := `Você é um especialista em revisão de código Go.
     Por favor, analise o código Go abaixo e sugira melhorias ou gere um teste unitário simples para ele.
     Código:
-    ` + "```go\n" + req.Code + "\n```")
+    ` + "```go\n" + req.Code + "\n```"
 
 	review, err := callOllama(prompt)
 	if err != nil {
