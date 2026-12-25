@@ -115,6 +115,11 @@ The configured model is:
 qwen2.5-coder:1.5b
 ```
 
+The model name is currently hardcoded in `main.go`; Docker Compose downloads
+`${OLLAMA_MODEL:-qwen2.5-coder:1.5b}` via the `ollama-pull` service. If you change
+`OLLAMA_MODEL` in `.env`, update the hardcoded model in `main.go` too until the
+model name is wired through configuration.
+
 Using a locally hosted model provides several advantages for experimentation:
 
 - No external AI API is required
@@ -128,21 +133,30 @@ Using a locally hosted model provides several advantages for experimentation:
 | Technology | Purpose |
 |---|---|
 | Go | Backend/API implementation |
-| Go `net/http` | HTTP server |
+| Go `net/http` | HTTP server and handler |
+| `github.com/ollama/ollama/api` | Official Ollama Go client (`api.ClientFromEnvironment` respects `OLLAMA_HOST`) |
 | Ollama | Local LLM runtime |
-| Qwen2.5-Coder 1.5B | Code-oriented language model |
+| Qwen2.5-Coder 1.5B | Code-oriented language model (hardcoded in `main.go` as `qwen2.5-coder:1.5b`) |
 | JSON | API request/response format |
+| Docker / Docker Compose | Containerized API, Ollama runtime and model pull |
+| Make | Local commands (`make run`, `make up`, `make down`, logs, tests) |
+| `.env` | Environment variables read by Compose / `make run` (`OLLAMA_MODEL`, `OLLAMA_HOST`) |
 
 ## Project Structure
-
-The project intentionally has a minimal structure:
 
 ```text
 codereview-agent/
 │
-├── main.go
+├── main.go                   # HTTP server, request model, prompt and Ollama call
 ├── go.mod
 ├── go.sum
+├── Makefile                  # docker-up/down/logs, run and test targets
+├── docker-compose.yaml       # Ollama, ollama-pull and codereview-agent services
+├── .env.example              # OLLAMA_MODEL and OLLAMA_HOST defaults
+├── .dockerignore
+├── scripts/
+│   └── docker/
+│       └── Dockerfile        # multi-stage build for the API image
 └── README.md
 ```
 
@@ -150,12 +164,21 @@ codereview-agent/
 
 Contains:
 
-- HTTP API
-- Request model
-- Ollama integration
-- Prompt construction
-- Review handler
-- Application startup
+- HTTP server on `:8080` with `POST /review`
+- Request/response structs
+- `callOllama` using the Ollama Go client (`api.ClientFromEnvironment()` + `Generate`)
+- Prompt construction (Portuguese Go-specialist prompt)
+- Review handler with JSON validation and error responses
+
+The model name is still hardcoded to `qwen2.5-coder:1.5b` in `callOllama`, while the Compose `ollama-pull` service downloads `${OLLAMA_MODEL:-qwen2.5-coder:1.5b}`.
+
+### `scripts/docker/Dockerfile`
+
+Multi-stage image build: `golang:1.27.1-alpine` builds the binary; `alpine:3.20` runs it with CA certificates and `EXPOSE 8080`. `docker-compose.yaml` builds this image as `clodoaldomarques/codereview-agent:local`.
+
+### `docker-compose.yaml` and `Makefile`
+
+Compose starts `ollama`, a one-shot `ollama-pull` service that downloads the configured model into the `ollama-models` volume, and `codereview-agent` (published on `:8080`, with `OLLAMA_HOST=http://ollama:11434`). `codereview-agent` waits for `ollama-pull` to complete. The Makefile wraps Compose (`make up`, `make down`, `make logs service=...`) and runs `go run main.go` for host development.
 
 The minimal structure keeps the experiment focused on the interaction between the HTTP API and the local LLM.
 
@@ -163,8 +186,10 @@ The minimal structure keeps the experiment focused on the interaction between th
 
 ### Requirements
 
-- Go 1.26+
+- Go 1.26.1+ (see `go.mod`; the Docker image builds with Go 1.27.1)
 - Ollama
+- Docker / Docker Compose (optional, for the containerized stack)
+- Make (optional, wraps the run/Compose commands)
 
 ### Clone
 
@@ -218,7 +243,7 @@ This starts:
 | Code Review Agent | http://localhost:8080 |
 | Ollama | http://localhost:11434 |
 
-The `ollama-pull` service downloads the configured model (`OLLAMA_MODEL`, default `qwen2.5-coder:1.5b`) before the API starts, and the `ollama-models` volume persists it between runs. The first `make up` can take a while because the model is around 1 GB.
+The `ollama-pull` service downloads the configured model (`OLLAMA_MODEL`, default `qwen2.5-coder:1.5b`) before the API starts, and the `ollama-models` volume persists it between runs. The first `make up` can take a while because the model is around 1 GB. Since `main.go` still hardcodes `qwen2.5-coder:1.5b`, keep `OLLAMA_MODEL` at that value unless you also update the Go code.
 
 If a local Ollama is already using port `11434`, stop it or change the published port in `docker-compose.yaml`. NVIDIA GPU usage is available as a commented block in the compose file.
 
@@ -272,8 +297,9 @@ This project is intentionally small and experimental.
 
 The current implementation:
 
-- Focuses on Go code review
-- Uses a single configured model
+- Focuses on Go code review (the `language` request field is accepted but the prompt is Go-specific)
+- Uses a single model hardcoded in `main.go` (`qwen2.5-coder:1.5b`)
+- Has no automated tests yet (`make test` runs `go test ./...`)
 - Does not persist reviews
 - Does not integrate directly with GitHub Pull Requests
 - Does not perform static analysis independently
@@ -354,7 +380,9 @@ Add automated tests for:
 
 ### Model Configuration
 
-Allow the model to be selected through configuration rather than hard-coding the model name.
+Allow the model to be selected through configuration (for example `OLLAMA_MODEL`)
+instead of hard-coding it in `main.go`, keeping it aligned with the Compose
+`ollama-pull` service.
 
 ## Engineering Concepts
 
